@@ -228,7 +228,10 @@ deployment:
     migrationDomain:
     # -- Configmap with migrations
     migrationsConfigmap:
-    # -- (string) List of comma separated paths to migration files or directories containing migration files (e.g. "/migrations/a_directory,v1_migration.sql,/migrations/b_directory")
+    # -- (string) Domain key used to select migrations from root migrations map for a second Flyway execution in the same container; mutually exclusive with ndMigrationConfigmap
+    ndMigrationDomain:
+    # -- (string) Configmap with migrations for a second Flyway execution in the same container; mutually exclusive with ndMigrationDomain
+    ndMigrationConfigmap:    # -- (string) List of comma separated paths to migration files or directories containing migration files (e.g. "/migrations/a_directory,v1_migration.sql,/migrations/b_directory")
     migrationPaths:
     # -- (object) List of environment variables for a container, specifying a value directly for each named variable
     env: {}

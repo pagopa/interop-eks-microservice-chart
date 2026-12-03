@@ -11,7 +11,7 @@ deployment:
       repositoryPrefix: "local"
       repositoryName: "flyway-custom"
       tag: "test"
-    migrationPaths: "filesystem:/migrations/product,filesystem:/migrations/tenant"
+    migrationPaths: "filesystem:/migrations/tenant,filesystem:/migrations/product"
     executeFlywayMigrate: true
     executeFlywayRepair: false
     downloadRedshiftDriver: false
