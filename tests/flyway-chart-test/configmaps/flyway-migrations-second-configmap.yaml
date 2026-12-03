@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flyway-migrations-second-configmap
+  namespace: flyway-chart-test
+data:
+  V1__create_pippo_table.sql: |
+    CREATE TABLE IF NOT EXISTS pippo (
+        id         UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id  UUID         NOT NULL,
+        total      NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+        created_at TIMESTAMP    NOT NULL DEFAULT NOW()
+    );

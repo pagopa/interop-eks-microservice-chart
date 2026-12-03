@@ -1,3 +1,4 @@
+echo ""
 if [ "$INTERNAL_DOWNLOAD_REDSHIFT_DRIVER" = "true" ]; then
   echo "Downloading Redshift JDBC driver..."
   curl -L -o /flyway/drivers/RedshiftJDBC.jar https://s3.amazonaws.com/redshift-downloads/drivers/jdbc/2.1.0.32/redshift-jdbc42-2.1.0.32.jar
@@ -72,7 +73,9 @@ run_flyway() {
 }
 run_flyway "$LOCATIONS_ARG" || exit 1
 if [ -n "$INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS" ]; then
-  echo "Starting second Flyway execution with ND migrations: $INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS"
+  echo ""
+  echo ""
+  echo "=== Starting second Flyway execution with ND migrations: $INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS"
   # Subshell: each ND_FLYWAY_* variable overrides the matching FLYWAY_* one for this run only
   (
     for nd_name in $(env | sed -n 's/^ND_\(FLYWAY_[A-Za-z0-9_]*\)=.*/\1/p'); do

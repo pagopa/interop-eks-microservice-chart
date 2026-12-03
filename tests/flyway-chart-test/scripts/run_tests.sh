@@ -2,7 +2,10 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # test/run_tests.sh
 #
-# Prerequisites: docker, kind, kubectl, helm
+# Prerequisites: docker (or podman), kind, kubectl, helm
+#
+# Container engine is auto-detected (docker first, then podman).
+# Force it with: CONTAINER_ENGINE=podman bash test/run_tests.sh
 #
 # Usage:
 #   CHART_PATH=/path/to/chart bash test/run_tests.sh [OPTIONS] [TEST_IDS...]
@@ -27,6 +30,47 @@ KIND_CLUSTER_NAME="flyway-chart-test"
 NS="flyway-chart-test"
 CHART_PATH="${CHART_PATH:-${ROOT_DIR}/../chart}"
 DEPLOY_TIMEOUT="300s"
+
+# ── Container engine (docker or podman)
+if [ -z "${CONTAINER_ENGINE:-}" ]; then
+  if command -v docker >/dev/null 2>&1; then CONTAINER_ENGINE=docker
+  elif command -v podman >/dev/null 2>&1; then CONTAINER_ENGINE=podman
+  else CONTAINER_ENGINE=docker
+  fi
+fi
+if [ "$CONTAINER_ENGINE" = "podman" ]; then
+  export KIND_EXPERIMENTAL_PROVIDER=podman
+fi
+
+# Podman needs registry-qualified names; docker.io/... matches what containerd
+# resolves for the short names used in the chart values and manifests.
+qualify_image() {
+  local img="$1"
+  [ "$CONTAINER_ENGINE" = "podman" ] || { echo "$img"; return; }
+  local first="${img%%/*}"
+  if [[ "$img" == */* && ( "$first" == *.* || "$first" == *:* || "$first" == localhost ) ]]; then
+    echo "$img"
+  elif [[ "$img" == */* ]]; then
+    echo "docker.io/${img}"
+  else
+    echo "docker.io/library/${img}"
+  fi
+}
+
+# 'kind load docker-image' does not work with podman, so use an image archive.
+load_image() {
+  local img="$1"
+  if [ "$CONTAINER_ENGINE" = "podman" ]; then
+    local archive
+    archive="$(mktemp /tmp/kind-image-XXXXXX.tar)"
+    rm -f "${archive}"  # podman save needs a non-existing target path
+    podman save --format docker-archive -o "${archive}" "$(qualify_image "${img}")" >/dev/null
+    kind load image-archive "${archive}" --name "${KIND_CLUSTER_NAME}"
+    rm -f "${archive}"
+  else
+    kind load docker-image "${img}" --name "${KIND_CLUSTER_NAME}"
+  fi
+}
 
 SKIP_BUILD=false
 SKIP_CLUSTER=false
@@ -73,7 +117,7 @@ FAILED_TESTS=()
 # ── Preflight checks and setup
 check_prerequisites() {
   separator; info "Checking prerequisites..."
-  for cmd in docker kind kubectl helm; do
+  for cmd in "$CONTAINER_ENGINE" kind kubectl helm; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: $cmd not found"; exit 1; }
   done
   [ -d "$CHART_PATH" ] || { echo "ERROR: chart not found at $CHART_PATH"; exit 1; }
@@ -95,15 +139,16 @@ setup_cluster() {
 
 # ── Images
 remove_image() {
-  local img="$1"
-  # Remove from local Docker daemon
-  if docker image inspect "${img}" >/dev/null 2>&1; then
-    docker rmi "${img}" 2>/dev/null && info "Removed local image: ${img}" || true
+  local img
+  img="$(qualify_image "$1")"
+  # Remove from local container engine
+  if "$CONTAINER_ENGINE" image inspect "${img}" >/dev/null 2>&1; then
+    "$CONTAINER_ENGINE" rmi "${img}" 2>/dev/null && info "Removed local image: ${img}" || true
   fi
   # Remove from kind node via ctr (containerd CLI available inside the node)
   local kind_node="${KIND_CLUSTER_NAME}-control-plane"
-  if docker exec "${kind_node}" ctr -n k8s.io images ls 2>/dev/null | grep -q "${img}"; then
-    docker exec "${kind_node}" ctr -n k8s.io images rm "${img}" 2>/dev/null \
+  if "$CONTAINER_ENGINE" exec "${kind_node}" ctr -n k8s.io images ls 2>/dev/null | grep -q "${img}"; then
+    "$CONTAINER_ENGINE" exec "${kind_node}" ctr -n k8s.io images rm "${img}" 2>/dev/null \
       && info "Removed image from kind node: ${img}" || true
   fi
 }
@@ -120,14 +165,14 @@ build_and_load_images() {
     remove_image "${CUSTOM_IMAGE}"
 
     info "Building ${CUSTOM_IMAGE}..."
-    docker build --no-cache -t "${CUSTOM_IMAGE}" "${ROOT_DIR}/docker"
+    "$CONTAINER_ENGINE" build --no-cache -t "$(qualify_image "${CUSTOM_IMAGE}")" "${ROOT_DIR}/docker"
   fi
-  kind load docker-image "${CUSTOM_IMAGE}" --name "${KIND_CLUSTER_NAME}"
+  load_image "${CUSTOM_IMAGE}"
 
   for img in "${INFRA_IMAGES[@]}"; do
     info "Pulling ${img}..."
-    docker pull "${img}"
-    kind load docker-image "${img}" --name "${KIND_CLUSTER_NAME}"
+    "$CONTAINER_ENGINE" pull "$(qualify_image "${img}")"
+    load_image "${img}"
   done
   info "All images loaded."
 }
@@ -137,7 +182,9 @@ setup_infrastructure() {
   separator; info "Deploying infrastructure..."
   kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f "${ROOT_DIR}/k8s/postgres.yaml"
+  kubectl apply -f "${ROOT_DIR}/k8s/postgres2.yaml"
   kubectl apply -f "${ROOT_DIR}/configmaps/flyway-migrations-configmap.yaml"
+  kubectl apply -f "${ROOT_DIR}/configmaps/flyway-migrations-second-configmap.yaml"
   info "Waiting for PostgreSQL..."
   kubectl wait deployment/postgres \
     --for=condition=available --timeout=120s -n "${NS}" \
@@ -180,11 +227,13 @@ flyway_init_logs() {
 # ── Flyway DB check
 verify_flyway_history() {
   local label="$1"
+  local pg_name="${2:-postgres}"
+  local db_name="${3:-testdb}"
 
   section "  DB verification — flyway_schema_history (${label})"
 
   local pg_pod
-  pg_pod=$(kubectl get pods -n "${NS}" -l "app=postgres" \
+  pg_pod=$(kubectl get pods -n "${NS}" -l "app=${pg_name}" \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
 
   if [ -z "$pg_pod" ]; then
@@ -194,7 +243,7 @@ verify_flyway_history() {
 
   local result
   result=$(kubectl exec "${pg_pod}" -n "${NS}" -- \
-    psql -U flyway -d testdb -c "
+    psql -U flyway -d $db_name -c "
 SELECT * FROM flyway_schema_history ORDER BY installed_rank;
 " 2>&1) || {
       info "flyway_schema_history not found (migration may not have run yet)."
@@ -205,7 +254,7 @@ SELECT * FROM flyway_schema_history ORDER BY installed_rank;
 
   local success_count
   success_count=$(kubectl exec "${pg_pod}" -n "${NS}" -- \
-    psql -U flyway -d testdb -tAc \
+    psql -U flyway -d $db_name -tAc \
     "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true;" 2>/dev/null || echo "0")
 
   if [ "${success_count}" -gt 0 ]; then
@@ -216,13 +265,13 @@ SELECT * FROM flyway_schema_history ORDER BY installed_rank;
 
   local failed_count
   failed_count=$(kubectl exec "${pg_pod}" -n "${NS}" -- \
-    psql -U flyway -d testdb -tAc \
+    psql -U flyway -d $db_name -tAc \
     "SELECT COUNT(*) FROM flyway_schema_history WHERE success = false;" 2>/dev/null || echo "0")
 
   if [ "${failed_count}" -gt 0 ]; then
     info "WARNING: ${failed_count} failed migration(s) found in flyway_schema_history"
     kubectl exec "${pg_pod}" -n "${NS}" -- \
-      psql -U flyway -d testdb -c \
+      psql -U flyway -d $db_name -c \
       "SELECT installed_rank, version, script, success FROM flyway_schema_history WHERE success = false;" \
       2>/dev/null || true
   fi
@@ -472,6 +521,28 @@ run_test_5() {
   helm_uninstall "${release}"
 }
 
+run_test_6() {
+  separator; info "TEST 6: use second configmap"
+  local release="test-flyway-nd-configmap"
+  helm_uninstall "${release}"
+  reset_db
+
+  if helm_install "${release}" "test-case-6-configmap-nd.yaml"; then
+    logs=$(flyway_init_logs "${release}")
+    echo "${logs}"
+    if echo "${logs}" | grep -q "Starting Flyway migration"; then
+      pass "TEST 6 — migrate action executed after repair"
+    else
+      fail "TEST 6 — migrate not found in logs"
+    fi
+    verify_flyway_history "TEST 6"
+    verify_flyway_history "TEST 6 - second" "postgres2" "testdb2"
+  else
+    fail "TEST 6 — helm install failed or timed out"
+  fi
+  helm_uninstall "${release}"
+}
+
 # ── Teardown
 teardown() {
   separator; info "Teardown..."
@@ -504,6 +575,7 @@ should_run 2 && run_test_2
 should_run 3 && run_test_3
 should_run 4 && run_test_4
 should_run 5 && run_test_5
+should_run 6 && run_test_6
 
 separator
 if [ ${#FAILED_TESTS[@]} -eq 0 ]; then
