@@ -49,6 +49,8 @@ The following table lists the configurable parameters of the Interop-eks-microse
 | deployment.flywayInitContainer.migrationDomain | string | `nil` | Domain key used to select migrations from root migrations map |
 | deployment.flywayInitContainer.migrationPaths | string | `nil` | List of comma separated paths to migration files or directories containing migration files (e.g. "/migrations/a_directory,v1_migration.sql,/migrations/b_directory") |
 | deployment.flywayInitContainer.migrationsConfigmap | string | `nil` | Configmap with migrations |
+| deployment.flywayInitContainer.ndMigrationConfigmap | string | `nil` | Configmap with migrations for a second Flyway execution in the same container; mutually exclusive with ndMigrationDomain |
+| deployment.flywayInitContainer.ndMigrationDomain | string | `nil` | Domain key used to select migrations from root migrations map for a second Flyway execution in the same container; mutually exclusive with ndMigrationConfigmap |
 | deployment.flywayInitContainer.version | string | `"8.2.3"` | Flyway container image version |
 | deployment.image | object | `{"digest":null,"imagePullPolicy":"Always","repositoryName":null,"repositoryPrefix":null,"tag":null}` | Microservice image configuration |
 | deployment.image.digest | string | `nil` | Image digest |
@@ -343,6 +345,8 @@ Services sharing a migration domain must have distinct names within the namespac
 * `deployment.flywayInitContainer.migrationsConfigmap`: uses an existing ConfigMap already present in the namespace.
 
 `migrationDomain` and `migrationsConfigmap` cannot be set together.
+
+An optional second Flyway execution (same container, same action) can be configured with the mutually exclusive `deployment.flywayInitContainer.ndMigrationDomain` (key of root-level `migrations`, ConfigMap named like `migrationDomain`) or `deployment.flywayInitContainer.ndMigrationConfigmap` (existing ConfigMap). Its migrations are mounted at `/flyway/sql-nd` and run after the first execution.
 
 Example using `migrationDomain`:
 

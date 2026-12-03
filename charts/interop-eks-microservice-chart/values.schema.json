@@ -81,6 +81,21 @@
                 }
               }
             }
+          },
+          {
+            "not": {
+              "required": ["ndMigrationDomain", "ndMigrationConfigmap"],
+              "properties": {
+                "ndMigrationDomain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "ndMigrationConfigmap": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
           }
         ],
         "properties": {
@@ -139,6 +154,14 @@
           },
           "migrationsConfigmap": {
             "description": "ConfigMap with migrations",
+            "type": ["string", "null"]
+          },
+          "ndMigrationDomain": {
+            "description": "Domain key used to select migrations from root migrations map for a second Flyway execution",
+            "type": ["string", "null"]
+          },
+          "ndMigrationConfigmap": {
+            "description": "ConfigMap with migrations for a second Flyway execution",
             "type": ["string", "null"]
           },
           "migrationPaths": {

@@ -64,6 +64,7 @@
 {{- $flyway_image_digest := "" -}}
 {{- $flyway_image_tag := "" -}}
 {{- $flyway_migrations_configmap := "" -}}
+{{- $flyway_nd_migrations_configmap := "" -}}
 
 {{- if $flyway_enabled }}
 {{- $flyway_repository_prefix = .Values.deployment.flywayInitContainer.image.repositoryPrefix }}
@@ -106,6 +107,18 @@
 {{- $flyway_migrations_configmap = include "interop-eks-microservice-chart.flywayConfigmapName" . -}}
 {{- else if .Values.deployment.flywayInitContainer.migrationsConfigmap }}
 {{- $flyway_migrations_configmap = .Values.deployment.flywayInitContainer.migrationsConfigmap -}}
+{{- end }}
+{{- if and .Values.deployment.flywayInitContainer.ndMigrationDomain .Values.deployment.flywayInitContainer.ndMigrationConfigmap }}
+{{ fail "Invalid configuration: ndMigrationDomain and ndMigrationConfigmap in flywayInitContainer cannot be defined at the same time." }}
+{{- end }}
+{{- if .Values.deployment.flywayInitContainer.ndMigrationDomain }}
+{{- $migrationsRoot := .Values.migrations | default dict -}}
+{{- if not (hasKey $migrationsRoot .Values.deployment.flywayInitContainer.ndMigrationDomain) }}
+{{ fail (printf "Invalid configuration: deployment.flywayInitContainer.ndMigrationDomain '%s' not found in root migrations map." .Values.deployment.flywayInitContainer.ndMigrationDomain) }}
+{{- end }}
+{{- $flyway_nd_migrations_configmap = include "interop-eks-microservice-chart.flywayNdConfigmapName" . -}}
+{{- else if .Values.deployment.flywayInitContainer.ndMigrationConfigmap }}
+{{- $flyway_nd_migrations_configmap = .Values.deployment.flywayInitContainer.ndMigrationConfigmap -}}
 {{- end }}
 
 {{- if and .Values.deployment.flywayInitContainer.executeFlywayMigrate .Values.deployment.flywayInitContainer.executeFlywayRepair -}}
@@ -210,6 +223,10 @@ spec:
               value: "{{ ternary "true" "false" .Values.deployment.flywayInitContainer.downloadRedshiftDriver }}"
             - name: INTERNAL_FLYWAY_ACTION
               value: "{{- $flyway_action }}"
+            {{- if $flyway_nd_migrations_configmap }}
+            - name: INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS
+              value: "/flyway/sql-nd"
+            {{- end }}
             {{- if .Values.deployment.flywayInitContainer.envFromConfigmaps }}
             {{- range $key, $val := .Values.deployment.flywayInitContainer.envFromConfigmaps -}}
             {{- $renderedVal := include "interop-eks-microservice-chart.render-template" (dict "value" $val "context" $) }}
@@ -239,10 +256,16 @@ spec:
                   key: {{ index $secretAddress 1 }}
             {{- end }}
             {{- end }}
-          {{- if $flyway_migrations_configmap }}
+          {{- if or $flyway_migrations_configmap $flyway_nd_migrations_configmap }}
           volumeMounts:
+            {{- if $flyway_migrations_configmap }}
             - name: migrations-files
               mountPath: "/flyway/sql"
+            {{- end }}
+            {{- if $flyway_nd_migrations_configmap }}
+            - name: nd-migrations-files
+              mountPath: "/flyway/sql-nd"
+            {{- end }}
           {{- end }}
           {{- if .Values.deployment.flywayInitContainer.resources }}
           resources:
@@ -369,6 +392,13 @@ spec:
             sources:
               - configMap:
                   name: {{ $flyway_migrations_configmap }}
+        {{- end }}
+        {{- if and $flyway_enabled $flyway_nd_migrations_configmap }}
+        - name: nd-migrations-files
+          projected:
+            sources:
+              - configMap:
+                  name: {{ $flyway_nd_migrations_configmap }}
         {{- end }}
         {{ if .Values.deployment.volumes }}
         {{- toYaml .Values.deployment.volumes | nindent 8 }}
