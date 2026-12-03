@@ -47,7 +47,7 @@ The following table lists the configurable parameters of the Interop-eks-microse
 | deployment.flywayInitContainer.image.repositoryPrefix | string | `"docker.io"` | Flyway official image registry prefix |
 | deployment.flywayInitContainer.image.tag | string | `"8.2.3"` | Flyway image tag; ignored when digest is set |
 | deployment.flywayInitContainer.migrationDomain | string | `nil` | Domain key used to select migrations from root migrations map |
-| deployment.flywayInitContainer.migrationPaths | string | `nil` | List of comma separated paths to migration files or directories containing migration files (e.g. "/migrations/a_directory,v1_migration.sql,/migrations/b_directory") |
+| deployment.flywayInitContainer.migrationPaths | string | `nil` |  |
 | deployment.flywayInitContainer.migrationsConfigmap | string | `nil` | Configmap with migrations |
 | deployment.flywayInitContainer.ndMigrationConfigmap | string | `nil` | Configmap with migrations for a second Flyway execution in the same container; mutually exclusive with ndMigrationDomain |
 | deployment.flywayInitContainer.ndMigrationDomain | string | `nil` | Domain key used to select migrations from root migrations map for a second Flyway execution in the same container; mutually exclusive with ndMigrationConfigmap |
