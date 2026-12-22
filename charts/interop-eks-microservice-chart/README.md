@@ -1384,20 +1384,21 @@ The generated Deployment imports the full Secret with `envFrom`, so every `secre
 
 ### 7.5. Rollout Annotations
 
-When `deployment.enableRolloutAnnotations` is enabled, deployments are automatically restarted when the ExternalSecret configuration changes. The hash (SHA256) of the ExternalSecret template is computed and inserted as an annotation in the pod template, triggering a rolling restart whenever the ExternalSecrets configuration is modified.
+When `deployment.enableRolloutAnnotations` is enabled, Helm adds annotations to the Deployment spec template.
 
-**Automatic workflow:**
-1. Modify the `externalSecrets.app` or `externalSecrets.flywayInitContainer` configuration in values (add/modify/remove keys in `data`, change `secretStoreRef`, etc.)
-2. Apply the chart update with `helm upgrade`
-3. The ExternalSecret template hash changes automatically
-4. Pods are automatically restarted and load the new secrets
+Each annotation contains a SHA-256 checksum of a specific **field** that should trigger a rollout of the Deployment:
+- the `data` field of the dedicated ConfigMap (the one with the same name of the Deployment);
+- the `data` field of the dedicated Flyway ConfigMap;
+- the `spec` field of the ExternalSecrets for the application;
+- the `spec` field of the ExternalSecrets for the Flyway init-container;
+- the value of the `eks.amazonaws.com/role-arn` ServiceAccount annotation.
+
+Note: additional annotations tracking the `resourceVersion` of other referenced ConfigMaps (not those dedicated to the workload) may still be present.
 
 **Benefits:**
-- No manual `version` field to increment
-- Automatic rollout every time the ExternalSecrets configuration changes
-- The hash is automatically recomputed by Helm
-
-**Note**: Pod restarts occur automatically only when the ExternalSecret configuration in the chart is modified. Values changed in the external provider are synced into the Kubernetes Secret only with `refreshPolicy: Periodic` (see 7.2.2), and since the Secret is consumed as environment variables, pods must be restarted to pick them up.
+- No manual `version` field to increment;
+- Automatic rollout every time one of the following fields change: `data` of the dedcated Configmaps, `spec` of the ExternalSecrets for the application or Flyway init-container,  value of the `eks.amazonaws.com/role-arn` ServiceAccount annotation;
+- The hash is automatically recomputed by Helm.
 
 ### 7.6. Aggregating Secrets from Multiple Sources
 

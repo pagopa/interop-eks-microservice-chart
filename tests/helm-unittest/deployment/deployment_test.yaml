@@ -1,11 +1,16 @@
 suite: deployment
 templates:
   - templates/deployment.yaml
+  - templates/configmap.yaml
+  - templates/configmap.flyway.yaml
+  - templates/externalSecret.yaml
+  - templates/serviceaccount.yaml
 values:
   - ../common/base.yaml
 
 tests:
   - it: renders a Deployment for nodejs services
+    template: templates/deployment.yaml
     asserts:
       - hasDocuments:
           count: 1
@@ -19,6 +24,7 @@ tests:
           value: test-namespace
 
   - it: renders the configured image, replicas and resources
+    template: templates/deployment.yaml
     asserts:
       - equal:
           path: spec.replicas
@@ -40,6 +46,7 @@ tests:
           value: 256Mi
 
   - it: binds the service account and the declared service port
+    template: templates/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.serviceAccountName
@@ -52,9 +59,51 @@ tests:
           value: 8083
 
   - it: allows overriding the replica count
+    template: templates/deployment.yaml
     set:
       deployment.replicas: 3
     asserts:
       - equal:
           path: spec.replicas
           value: 3
+
+  - it: hashes only the rendered ConfigMap data, ExternalSecret spec and role ARN
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      configmap.SETTING: enabled
+      serviceAccount.roleArn: 'arn:aws:iam::123456789012:role/{{ .Values.name }}'
+      externalSecrets:
+        app:
+          create: true
+          secretStoreRef:
+            name: demo-store
+          annotations:
+            argocd.argoproj.io/tracking-id: app:external-secrets.io/ExternalSecret:test-namespace/test-svc
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: "97b2c83d80b3dce326bd6358da62cfa1a33e0a3dbf4a3d21bc66de9aedceb500"
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/externalSecret.sha256"]
+          value: "e48dbf6da89abd5f6bf80a6a765429283ff55c97949e7837c7ce991d2ee6c225"
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/serviceAccount.sha256"]
+          value: "91680ac6cf88c08a5b0f8f3c664cf42c072d43aac8435d76ad3269003b9c156e"
+
+  - it: omits the dedicated ConfigMap revision and keeps common revisions
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      configmap.SETTING: enabled
+      deployment.envFromConfigmaps:
+        SELF: test-svc.SETTING
+        SHARED: common-settings.SETTING
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations["test-svc/configmap.resourceVersion"]
+      - equal:
+          path: spec.template.metadata.annotations["common-settings/configmap.resourceVersion"]
+          value: LOOKUP_PLACEHOLDER
+      - notExists:
+          path: spec.template.metadata.annotations["test-svc/serviceAccount.sha256"]
