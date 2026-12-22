@@ -1,12 +1,16 @@
 suite: frontend deployment
 templates:
   - templates/deployment.frontend.yaml
+  - templates/configmap.frontend.yaml
+  - templates/configmap.flyway.yaml
+  - templates/serviceaccount.yaml
 
 values:
   - frontend.yaml
 
 tests:
   - it: renders the frontend deployment with expected image and mounted assets
+    template: templates/deployment.frontend.yaml
     set:
       deployment.enableRolloutAnnotations: false
     asserts:
@@ -31,6 +35,7 @@ tests:
           value: 80
 
   - it: renders frontend deployment resources and preStop lifecycle
+    template: templates/deployment.frontend.yaml
     set:
       deployment.enableRolloutAnnotations: false
     asserts:
@@ -43,3 +48,21 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].lifecycle.preStop.exec.command[2]
           value: sleep 30; exit 0;
+
+  - it: hashes only the frontend ConfigMap data and keeps only common revisions
+    template: templates/deployment.frontend.yaml
+    set:
+      frontend:
+        env.js:
+          window.pagopa_env:
+            fromConfigmaps:
+              SELF: frontend-service.SETTING
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["frontend-service/configmap.sha256"]
+          value: "f7df4e121b75b7fa8dbf951262e6be960ed29073ee178060983dd95388f4c9ac"
+      - notExists:
+          path: spec.template.metadata.annotations["frontend-service/configmap.resourceVersion"]
+      - equal:
+          path: spec.template.metadata.annotations["common-event-store/configmap.resourceVersion"]
+          value: LOOKUP_PLACEHOLDER

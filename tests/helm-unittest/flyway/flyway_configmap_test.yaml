@@ -1,7 +1,9 @@
 suite: flyway configmap
 templates:
+  - templates/configmap.yaml
   - templates/configmap.flyway.yaml
   - templates/deployment.yaml
+  - templates/externalSecret.flyway.yaml
   - templates/serviceaccount.yaml
 
 tests:
@@ -99,12 +101,23 @@ tests:
       migrations:
         flyway-digest-tracking:
           V1__Init.sql: SELECT 1;
+      externalSecrets:
+        flywayInitContainer:
+          create: true
+          secretStoreRef:
+            name: flyway-store
+          annotations:
+            argocd.argoproj.io/tracking-id: app:external-secrets.io/ExternalSecret:test-namespace/workload-flyway
     asserts:
       - equal:
           path: spec.template.spec.volumes[0].projected.sources[0].configMap.name
           value: workload-flyway-digest-tracking
-      - exists:
+      - equal:
           path: spec.template.metadata.annotations["workload-flyway-digest-tracking/flywayConfigmap.sha256"]
+          value: "b7873d7fc1e07b55a7f53fae351912429b2cd7864a6e35b42cea42e962570a4e"
+      - equal:
+          path: spec.template.metadata.annotations["workload/externalSecretFlywayInitContainer.sha256"]
+          value: "9fb934609280daeb2e19dfb243545e9d906f7269817a2e31fd93ed3de85af322"
       - equal:
           path: spec.template.metadata.annotations["workload-flyway-digest-tracking/flywayConfigmap.resourceVersion"]
           value: LOOKUP_PLACEHOLDER
@@ -154,3 +167,17 @@ tests:
           value: LOOKUP_PLACEHOLDER
       - notExists:
           path: spec.template.metadata.annotations["domain-a/flywayConfigmap.resourceVersion"]
+
+  - it: omits the revision when Flyway reuses the workload ConfigMap
+    template: templates/deployment.yaml
+    values:
+      - flyway_migrationdomain_catalog.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      deployment.flywayInitContainer.migrationDomain: ""
+      deployment.flywayInitContainer.migrationsConfigmap: flyway-migration-domain-service
+      enableLookup: false
+      configmap.SETTING: enabled
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations["flyway-migration-domain-service/flywayConfigmap.resourceVersion"]

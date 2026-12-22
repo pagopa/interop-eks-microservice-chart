@@ -146,6 +146,14 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- define "interop-eks-microservice-chart.renderManifestField" -}}
+{{- $manifest := fromYaml .manifest -}}
+{{- if $manifest.Error -}}
+{{- fail (printf "An error occured while reading the manifest: %s" $manifest.Error) -}}
+{{- end -}}
+{{- index $manifest .field | mustToJson -}}
+{{- end -}}
+
 {{/*
 Generate annotations (in deployment.spec.template.metadata) for each configmap, secret and service account referenced by the deployment.
 Usage:
@@ -155,9 +163,11 @@ Usage:
 
 {{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations -}}
 {{- if include "interop-eks-microservice-chart.hasFrontendConfigmap" . }}
-{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.frontend.yaml") . | sha256sum | quote }}
+{{- $configmap := include (print $.Template.BasePath "/configmap.frontend.yaml") . }}
+{{ .Values.name }}/configmap.sha256: {{ include "interop-eks-microservice-chart.renderManifestField" (dict "manifest" $configmap "field" "data") | sha256sum | quote }}
 {{- else if include "interop-eks-microservice-chart.hasBackendConfigmap" . }}
-{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+{{- $configmap := include (print $.Template.BasePath "/configmap.yaml") . }}
+{{ .Values.name }}/configmap.sha256: {{ include "interop-eks-microservice-chart.renderManifestField" (dict "manifest" $configmap "field" "data") | sha256sum | quote }}
 {{- end }}
 {{- $flywayConfigmapName := "" }}
 {{- if and .Values.deployment.flywayInitContainer .Values.deployment.flywayInitContainer.migrationDomain }}
@@ -167,7 +177,7 @@ Usage:
 {{- end }}
 {{- $flywayConfigmapRendered := include (print $.Template.BasePath "/configmap.flyway.yaml") . }}
 {{- if and $flywayConfigmapName $flywayConfigmapRendered }}
-{{ $flywayConfigmapName }}/flywayConfigmap.sha256: {{ $flywayConfigmapRendered | sha256sum | quote }}
+{{ $flywayConfigmapName }}/flywayConfigmap.sha256: {{ include "interop-eks-microservice-chart.renderManifestField" (dict "manifest" $flywayConfigmapRendered "field" "data") | sha256sum | quote }}
 {{- end }}
 {{- end }}
 
@@ -177,7 +187,7 @@ Usage:
 {{- $renderedAddress := include "interop-eks-microservice-chart.render-template" (dict "value" $val "context" $) }}
 {{- $configmapAddress := mustRegexSplit "\\." $renderedAddress 2 }}
 {{- $configmapName := index $configmapAddress 0 }}
-{{- if not (hasKey $processedConfigmaps $configmapName) }}
+{{- if and (ne $configmapName $.Values.name) (not (hasKey $processedConfigmaps $configmapName)) }}
 {{- if $.Values.enableLookup }}
 {{- $configmap := lookup "v1" "ConfigMap" $.Values.namespace $configmapName }}
 {{- if $configmap }}
@@ -203,7 +213,7 @@ Usage:
 {{- $renderedAddress := include "interop-eks-microservice-chart.render-template" (dict "value" $fromConfigmapsSubValue "context" $) }}
 {{- $configmapAddress := mustRegexSplit "\\." $renderedAddress 2 }}
 {{- $configmapName := index $configmapAddress 0 }}
-{{- if not (has $configmapName $processedConfigmaps) }}
+{{- if and (ne $configmapName $.Values.name) (not (has $configmapName $processedConfigmaps)) }}
 {{- $processedConfigmaps = append $processedConfigmaps $configmapName }}
 {{- if $.Values.enableLookup }}
 {{- $configMap := (lookup "v1" "ConfigMap" $.Values.namespace $configmapName) }}
@@ -229,7 +239,7 @@ Usage:
 {{- else if .Values.deployment.flywayInitContainer.migrationsConfigmap }}
 {{- $configmapName = .Values.deployment.flywayInitContainer.migrationsConfigmap }}
 {{- end }}
-{{- if $configmapName }}
+{{- if and $configmapName (ne $configmapName $.Values.name) }}
 {{- if $.Values.enableLookup }}
 {{- $configmap := lookup "v1" "ConfigMap" $.Values.namespace $configmapName }}
 {{- if $configmap }}
@@ -280,16 +290,24 @@ Usage:
 {{- end }}
 {{- end }}
 
-{{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations .Values.serviceAccount.create}}
-{{ $.Values.name }}/serviceAccount.sha256: {{ include (print $.Template.BasePath "/serviceaccount.yaml") . | sha256sum | quote }}
+{{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations .Values.serviceAccount.create .Values.serviceAccount.roleArn }}
+{{- $serviceAccount := include (print $.Template.BasePath "/serviceaccount.yaml") . | fromYaml }}
+{{- if $serviceAccount.Error }}
+{{- fail (printf "Cannot compute ServiceAccount rollout checksum: %s" $serviceAccount.Error) }}
+{{- end }}
+{{- with index $serviceAccount.metadata.annotations "eks.amazonaws.com/role-arn" }}
+{{ $.Values.name }}/serviceAccount.sha256: {{ . | sha256sum | quote }}
+{{- end }}
 {{- end -}}
 
 {{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations .Values.externalSecrets.app .Values.externalSecrets.app.create }}
-{{ .Values.name }}/externalSecret.sha256: {{ include (print $.Template.BasePath "/externalSecret.yaml") . | sha256sum | quote }}
+{{- $externalSecret := include (print $.Template.BasePath "/externalSecret.yaml") . }}
+{{ .Values.name }}/externalSecret.sha256: {{ include "interop-eks-microservice-chart.renderManifestField" (dict "manifest" $externalSecret "field" "spec") | sha256sum | quote }}
 {{- end -}}
 
 {{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations .Values.externalSecrets.flywayInitContainer .Values.externalSecrets.flywayInitContainer.create }}
-{{ .Values.name }}/externalSecretFlywayInitContainer.sha256: {{ include (print $.Template.BasePath "/externalSecret.flyway.yaml") . | sha256sum | quote }}
+{{- $externalSecret := include (print $.Template.BasePath "/externalSecret.flyway.yaml") . }}
+{{ .Values.name }}/externalSecretFlywayInitContainer.sha256: {{ include "interop-eks-microservice-chart.renderManifestField" (dict "manifest" $externalSecret "field" "spec") | sha256sum | quote }}
 {{- end -}}
 
 {{- end }}
