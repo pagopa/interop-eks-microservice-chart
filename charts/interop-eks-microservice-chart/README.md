@@ -1384,6 +1384,8 @@ The generated Deployment imports the full Secret with `envFrom`, so every `secre
 
 ### 7.5. Rollout Annotations
 
+When `deployment.enableRolloutAnnotations` is enabled, the SHA256 annotations for chart-generated application, frontend, and Flyway ConfigMaps are computed from their rendered `data` only. Metadata-only changes do not change these checksums. The first upgrade to this checksum format can trigger a rollout. Resource-version annotations for referenced ConfigMaps remain separate and may change on metadata updates when lookup is enabled.
+
 When `deployment.enableRolloutAnnotations` is enabled, deployments are automatically restarted when the ExternalSecret configuration changes. The hash (SHA256) of the ExternalSecret template is computed and inserted as an annotation in the pod template, triggering a rolling restart whenever the ExternalSecrets configuration is modified.
 
 **Automatic workflow:**

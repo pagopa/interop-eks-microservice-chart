@@ -146,6 +146,14 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- define "interop-eks-microservice-chart.configmapDataChecksum" -}}
+{{- $configmap := fromYaml . -}}
+{{- if hasKey $configmap "Error" -}}
+{{- fail (printf "Unable to parse rendered ConfigMap: %s" $configmap.Error) -}}
+{{- end -}}
+{{- get $configmap "data" | default dict | mustToJson | sha256sum -}}
+{{- end -}}
+
 {{/*
 Generate annotations (in deployment.spec.template.metadata) for each configmap, secret and service account referenced by the deployment.
 Usage:
@@ -155,9 +163,9 @@ Usage:
 
 {{- if and .Values.deployment .Values.deployment.enableRolloutAnnotations -}}
 {{- if include "interop-eks-microservice-chart.hasFrontendConfigmap" . }}
-{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.frontend.yaml") . | sha256sum | quote }}
+{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.frontend.yaml") . | include "interop-eks-microservice-chart.configmapDataChecksum" | quote }}
 {{- else if include "interop-eks-microservice-chart.hasBackendConfigmap" . }}
-{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+{{ .Values.name }}/configmap.sha256: {{ include (print $.Template.BasePath "/configmap.yaml") . | include "interop-eks-microservice-chart.configmapDataChecksum" | quote }}
 {{- end }}
 {{- $flywayConfigmapName := "" }}
 {{- if and .Values.deployment.flywayInitContainer .Values.deployment.flywayInitContainer.migrationDomain }}
@@ -167,7 +175,7 @@ Usage:
 {{- end }}
 {{- $flywayConfigmapRendered := include (print $.Template.BasePath "/configmap.flyway.yaml") . }}
 {{- if and $flywayConfigmapName $flywayConfigmapRendered }}
-{{ $flywayConfigmapName }}/flywayConfigmap.sha256: {{ $flywayConfigmapRendered | sha256sum | quote }}
+{{ $flywayConfigmapName }}/flywayConfigmap.sha256: {{ $flywayConfigmapRendered | include "interop-eks-microservice-chart.configmapDataChecksum" | quote }}
 {{- end }}
 {{- end }}
 

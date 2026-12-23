@@ -1,0 +1,170 @@
+suite: configmap rollout checksums
+templates:
+  - templates/deployment.yaml
+  - templates/deployment.frontend.yaml
+  - templates/configmap.yaml
+  - templates/configmap.frontend.yaml
+  - templates/configmap.flyway.yaml
+  - templates/serviceaccount.yaml
+values:
+  - ../common/base.yaml
+
+tests:
+  - it: hashes rendered backend configmap data
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      configmap.SETTING: "{{ .Values.testSetting }}"
+      testSetting: alpha
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: ed4fea4c472866d0aaac490f36155f3a9c90f6d9f191a24f969f8db624d32666
+
+  - it: ignores backend configmap metadata changes
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      name: renamed-svc
+      namespace: another-namespace
+      configmap.SETTING: alpha
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["renamed-svc/configmap.sha256"]
+          value: ed4fea4c472866d0aaac490f36155f3a9c90f6d9f191a24f969f8db624d32666
+
+  - it: changes the checksum when backend data changes
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      configmap.SETTING: beta
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: 82e5f4c8595ca195447b826bad36c0c8ac41b942d95b9c3d2514aac0e5779d47
+
+  - it: omits the checksum when rollout annotations are disabled
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: false
+      configmap.SETTING: alpha
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+
+  - it: omits the checksum when no backend configmap is generated
+    template: templates/deployment.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+
+  - it: hashes rendered frontend configmap data
+    template: templates/deployment.frontend.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      techStack: frontend
+      frontend:
+        nginx:
+          default.conf: server {}
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: 74dbaf2224c6c76b64b05c297fbc68081e288c2590b79658b917f11d00f1e33e
+
+  - it: ignores frontend configmap metadata changes
+    template: templates/deployment.frontend.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      techStack: frontend
+      name: renamed-svc
+      namespace: another-namespace
+      frontend:
+        nginx:
+          default.conf: server {}
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["renamed-svc/configmap.sha256"]
+          value: 74dbaf2224c6c76b64b05c297fbc68081e288c2590b79658b917f11d00f1e33e
+
+  - it: changes the checksum when frontend data changes
+    template: templates/deployment.frontend.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      techStack: frontend
+      frontend:
+        nginx:
+          default.conf: server { listen 80; }
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: a2d20738bbf2bb37757a2317f3f78b18fa9dc3c86e0f8bb8f4152e797c175e74
+
+  - it: hashes empty frontend configmap data as an empty map
+    template: templates/deployment.frontend.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      techStack: frontend
+      frontend.additionalAssets:
+        - missing.js
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["test-svc/configmap.sha256"]
+          value: 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+
+  - it: hashes generated frontend env.js and nginx content
+    template: templates/deployment.frontend.yaml
+    values:
+      - ../frontend/frontend.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["frontend-service/configmap.sha256"]
+          value: 89a7410b0a08e56e74f59ce40455b9048a4c5e7785ea3557950d91aaad65c58f
+
+  - it: hashes rendered Flyway configmap data
+    template: templates/deployment.yaml
+    values:
+      - ../flyway/flyway_migrationdomain_catalog.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      deployment.flywayInitContainer.migrationDomain: test-domain
+      migrations:
+        test-domain:
+          V1__Init.sql: SELECT 1;
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["flyway-migration-domain-service-flyway-test-domain/flywayConfigmap.sha256"]
+          value: b7873d7fc1e07b55a7f53fae351912429b2cd7864a6e35b42cea42e962570a4e
+
+  - it: ignores Flyway configmap metadata changes
+    template: templates/deployment.yaml
+    values:
+      - ../flyway/flyway_migrationdomain_catalog.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      deployment.flywayInitContainer.migrationDomain: test-domain
+      migrations:
+        test-domain:
+          V1__Init.sql: SELECT 1;
+      name: renamed-svc
+      namespace: another-namespace
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["renamed-svc-flyway-test-domain/flywayConfigmap.sha256"]
+          value: b7873d7fc1e07b55a7f53fae351912429b2cd7864a6e35b42cea42e962570a4e
+
+  - it: changes the checksum when Flyway data changes
+    template: templates/deployment.yaml
+    values:
+      - ../flyway/flyway_migrationdomain_catalog.yaml
+    set:
+      deployment.enableRolloutAnnotations: true
+      deployment.flywayInitContainer.migrationDomain: test-domain
+      migrations:
+        test-domain:
+          V1__Init.sql: SELECT 2;
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["flyway-migration-domain-service-flyway-test-domain/flywayConfigmap.sha256"]
+          value: dd6163747e02a26f8274716d4b2b3382db599843790c55dd157b9ac214b53c53
