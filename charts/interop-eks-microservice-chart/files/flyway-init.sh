@@ -1,3 +1,4 @@
+echo ""
 if [ "$INTERNAL_DOWNLOAD_REDSHIFT_DRIVER" = "true" ]; then
   echo "Downloading Redshift JDBC driver..."
   curl -L -o /flyway/drivers/RedshiftJDBC.jar https://s3.amazonaws.com/redshift-downloads/drivers/jdbc/2.1.0.32/redshift-jdbc42-2.1.0.32.jar
@@ -27,18 +28,16 @@ if [ -n "$INTERNAL_FLYWAY_MIGRATIONS_PATHS" ]; then
   locations=""
   tmplist=$(mktemp)
   echo "$INTERNAL_FLYWAY_MIGRATIONS_PATHS" | tr ',' '\n' > "$tmplist"
-  # Temporary workaround: assume INTERNAL_FLYWAY_MIGRATIONS_PATHS contains only one path (either file or directory) and resolve it directly without looping.
-  first_path=$(head -n 1 "$tmplist" | tr -d '[:space:]')
-  if [ -n "$first_path" ]; then
-    location=$(resolve_location "$first_path")
-    locations="filesystem:$location"
-  fi
-  #while IFS= read -r path; do
-  #  path=$(echo "$path" | tr -d '[:space:]')
-  #  [ -z "$path" ] && continue
-  #  location=$(resolve_location "$path")
-  #  locations="${locations:+$locations,}filesystem:$location"
-  #done < "$tmplist"
+  while IFS= read -r path; do
+    path=$(echo "$path" | tr -d '[:space:]')
+    [ -z "$path" ] && continue
+    location=$(resolve_location "$path") || exit 1
+    # Skip duplicates (e.g. several files in the same directory)
+    case ",$locations," in
+      *",filesystem:$location,"*) continue ;;
+    esac
+    locations="${locations:+$locations,}filesystem:$location"
+  done < "$tmplist"
   rm -f "$tmplist"
   if [ -n "$locations" ]; then
     LOCATIONS_ARG="-locations=$locations"
@@ -49,21 +48,38 @@ if [ -n "$INTERNAL_FLYWAY_MIGRATIONS_PATHS" ]; then
 else
   echo "INTERNAL_FLYWAY_MIGRATIONS_PATHS not set — using default Flyway locations."
 fi
-case "$INTERNAL_FLYWAY_ACTION" in
-  "repair")
-    echo "Starting Flyway repair..."
-    flyway repair $LOCATIONS_ARG
-    ;;
-  "repair-and-migrate")
-    echo "Starting Flyway repair && migration..."
-    flyway repair $LOCATIONS_ARG && flyway migrate $LOCATIONS_ARG
-    ;;
-  "migrate")
-    echo "Starting Flyway migration..."
-    flyway migrate $LOCATIONS_ARG
-    ;;
-  *)
-    echo "ERROR: Unknown flyway action: $INTERNAL_FLYWAY_ACTION"
-    exit 1
-    ;;
-esac
+run_flyway() {
+  locations_arg="$1"
+  case "$INTERNAL_FLYWAY_ACTION" in
+    "repair")
+      echo "Starting Flyway repair..."
+      flyway repair $locations_arg
+      ;;
+    "repair-and-migrate")
+      echo "Starting Flyway repair && migration..."
+      flyway repair $locations_arg && flyway migrate $locations_arg
+      ;;
+    "migrate")
+      echo "Starting Flyway migration..."
+      flyway migrate $locations_arg
+      ;;
+    *)
+      echo "ERROR: Unknown flyway action: $INTERNAL_FLYWAY_ACTION"
+      exit 1
+      ;;
+  esac
+}
+run_flyway "$LOCATIONS_ARG" || exit 1
+if [ -n "$INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS" ]; then
+  echo ""
+  echo ""
+  echo "=== Starting second Flyway execution with ND migrations: $INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS"
+  # Subshell: each ND_FLYWAY_* variable overrides the matching FLYWAY_* one for this run only
+  (
+    for nd_name in $(env | sed -n 's/^ND_\(FLYWAY_[A-Za-z0-9_]*\)=.*/\1/p'); do
+      eval "export $nd_name=\"\$ND_$nd_name\""
+      echo "Using ND_$nd_name as $nd_name"
+    done
+    run_flyway "-locations=filesystem:$INTERNAL_FLYWAY_ND_MIGRATIONS_PATHS"
+  ) || exit 1
+fi

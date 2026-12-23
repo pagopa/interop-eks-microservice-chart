@@ -1,0 +1,20 @@
+{{- $flywayEnabled := and .Values.deployment .Values.deployment.flywayInitContainer .Values.deployment.flywayInitContainer.create .Values.deployment.flywayInitContainer.ndMigrationDomain -}}
+{{- $migrationDomain := "" -}}
+{{- if and $flywayEnabled .Values.deployment.flywayInitContainer.ndMigrationDomain -}}
+{{- $migrationDomain = .Values.deployment.flywayInitContainer.ndMigrationDomain -}}
+{{- end -}}
+{{- $migrationsRoot := .Values.migrations | default dict -}}
+{{- $selectedMigrations := dict -}}
+{{- if and $migrationDomain (not (hasKey $migrationsRoot $migrationDomain)) -}}
+{{ fail (printf "Invalid configuration: deployment.flywayInitContainer.ndMigrationDomain '%s' not found in root migrations map." $migrationDomain) }}
+{{- end -}}
+{{- if and $flywayEnabled $migrationDomain -}}
+{{- $selectedMigrations = index $migrationsRoot $migrationDomain -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "interop-eks-microservice-chart.flywayNdConfigmapName" . }}
+  namespace: {{ .Values.namespace }}
+data:
+  {{- $selectedMigrations | toYaml | nindent 2 }}
+{{- end }}

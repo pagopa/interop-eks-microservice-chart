@@ -146,6 +146,15 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- define "interop-eks-microservice-chart.flywayNdConfigmapName" -}}
+{{- $domain := .Values.deployment.flywayInitContainer.ndMigrationDomain -}}
+{{- if hasPrefix "flyway" $domain -}}
+{{- printf "%s-%s" .Values.name $domain -}}
+{{- else -}}
+{{- printf "%s-flyway-%s" .Values.name $domain -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 Generate annotations (in deployment.spec.template.metadata) for each configmap, secret and service account referenced by the deployment.
 Usage:
@@ -168,6 +177,9 @@ Usage:
 {{- $flywayConfigmapRendered := include (print $.Template.BasePath "/configmap.flyway.yaml") . }}
 {{- if and $flywayConfigmapName $flywayConfigmapRendered }}
 {{ $flywayConfigmapName }}/flywayConfigmap.sha256: {{ $flywayConfigmapRendered | sha256sum | quote }}
+{{- end }}
+{{- if and .Values.deployment.flywayInitContainer .Values.deployment.flywayInitContainer.ndMigrationDomain $flywayConfigmapRendered }}
+{{ include "interop-eks-microservice-chart.flywayNdConfigmapName" . }}/flywayConfigmap.sha256: {{ $flywayConfigmapRendered | sha256sum | quote }}
 {{- end }}
 {{- end }}
 
@@ -229,14 +241,20 @@ Usage:
 {{- else if .Values.deployment.flywayInitContainer.migrationsConfigmap }}
 {{- $configmapName = .Values.deployment.flywayInitContainer.migrationsConfigmap }}
 {{- end }}
-{{- if $configmapName }}
+{{- $ndConfigmapName := "" }}
+{{- if .Values.deployment.flywayInitContainer.ndMigrationDomain }}
+{{- $ndConfigmapName = include "interop-eks-microservice-chart.flywayNdConfigmapName" . }}
+{{- else if .Values.deployment.flywayInitContainer.ndMigrationConfigmap }}
+{{- $ndConfigmapName = .Values.deployment.flywayInitContainer.ndMigrationConfigmap }}
+{{- end }}
+{{- range $name := (list $configmapName $ndConfigmapName | compact | uniq) }}
 {{- if $.Values.enableLookup }}
-{{- $configmap := lookup "v1" "ConfigMap" $.Values.namespace $configmapName }}
+{{- $configmap := lookup "v1" "ConfigMap" $.Values.namespace $name }}
 {{- if $configmap }}
-{{ $configmapName }}/flywayConfigmap.resourceVersion: {{ $configmap.metadata.resourceVersion | quote }}
+{{ $name }}/flywayConfigmap.resourceVersion: {{ $configmap.metadata.resourceVersion | quote }}
 {{- end }}
 {{- else }}
-{{ $configmapName }}/flywayConfigmap.resourceVersion: "LOOKUP_PLACEHOLDER"
+{{ $name }}/flywayConfigmap.resourceVersion: "LOOKUP_PLACEHOLDER"
 {{- end }}
 {{- end }}
 {{- end }}

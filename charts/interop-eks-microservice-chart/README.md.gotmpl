@@ -233,6 +233,8 @@ Services sharing a migration domain must have distinct names within the namespac
 
 `migrationDomain` and `migrationsConfigmap` cannot be set together.
 
+An optional second Flyway execution (same container, same action) can be configured with the mutually exclusive `deployment.flywayInitContainer.ndMigrationDomain` (key of root-level `migrations`, ConfigMap named like `migrationDomain`) or `deployment.flywayInitContainer.ndMigrationConfigmap` (existing ConfigMap). Its migrations are mounted at `/flyway/sql-nd` and run after the first execution.
+
 Example using `migrationDomain`:
 
 ```yaml
